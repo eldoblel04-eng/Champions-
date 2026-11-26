@@ -1,0 +1,1614 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UEFA Champions League - Live Overlay (Supabase + 2 Celulares)</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&display=swap');
+
+  :root {
+    --ucl-navy: rgba(6, 16, 40, 0.78);
+    --ucl-navy-card: rgba(11, 26, 62, 0.78);
+    --ucl-navy-row: rgba(14, 33, 78, 0.72);
+    --ucl-blue: #1b52d6;
+    --ucl-cyan: #38bdf8;
+    --ucl-silver: #cbd5e1;
+    --ucl-border: rgba(148, 187, 255, 0.28);
+    --ucl-border-bright: rgba(186, 214, 255, 0.6);
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+
+  body {
+    font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, sans-serif;
+    background: #030917;
+    color: var(--text-main);
+    min-height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    padding: 14px;
+    gap: 18px;
+    transition: background 0.3s ease;
+  }
+
+  body.transparent-mode,
+  body.transparent-mode html {
+    background: transparent !important;
+    background-color: transparent !important;
+  }
+
+  body.ultra-transparent {
+    --ucl-navy-card: rgba(11, 26, 62, 0.38);
+    --ucl-navy-row: rgba(14, 33, 78, 0.34);
+    --ucl-border: rgba(186, 214, 255, 0.35);
+  }
+
+  /* Contenedor sin cuadro azul envolvente: cada pieza flota libre */
+  .overlay-wrapper {
+    width: 410px;
+    max-width: 100%;
+    position: relative;
+    background: transparent !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    overflow: visible;
+    padding: 0;
+    transition: all 0.3s ease;
+  }
+
+  .top-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--ucl-navy-card);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--ucl-border);
+    border-radius: 12px;
+    padding: 7px 10px;
+    margin-bottom: 6px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+  }
+
+  .ticker-viewport {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+    mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
+    -webkit-mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
+  }
+
+  .ticker-track {
+    display: flex;
+    width: max-content;
+    gap: 14px;
+    animation: tickerScroll 28s linear infinite;
+  }
+
+  .ticker-track:hover {
+    animation-play-state: paused;
+  }
+
+  @keyframes tickerScroll {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+  }
+
+  .ticker-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .ticker-item img {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+  }
+
+  .ticker-item .titles-count {
+    color: var(--ucl-cyan);
+    font-weight: 800;
+    font-size: 12px;
+    display: inline-block;
+  }
+
+  .num-bump {
+    display: inline-block;
+    animation: numBumpAnim 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    color: #7dd3fc !important;
+  }
+
+  @keyframes numBumpAnim {
+    0% { transform: scale(1) translateY(0); }
+    35% { transform: scale(1.38) translateY(-3px); color: #38bdf8; }
+    70% { transform: scale(0.95) translateY(1px); }
+    100% { transform: scale(1) translateY(0); }
+  }
+
+  .timer-box {
+    background: linear-gradient(135deg, rgba(27, 82, 214, 0.65), rgba(14, 33, 78, 0.9));
+    border: 1px solid var(--ucl-border-bright);
+    border-radius: 9px;
+    padding: 5px 11px;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    color: #ffffff;
+    font-variant-numeric: tabular-nums;
+    min-width: 72px;
+    text-align: center;
+  }
+
+  .timer-box.urgent {
+    border-color: #f43f5e;
+    color: #fda4af;
+  }
+
+  .teams-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    position: relative;
+  }
+
+  .team-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--ucl-navy-row);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(148, 187, 255, 0.18);
+    border-radius: 10px;
+    padding: 5px 10px;
+    height: 36px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+    transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s ease, border-color 0.25s ease;
+  }
+
+  .team-row.rank-1 {
+    background: linear-gradient(90deg, rgba(27, 82, 214, 0.58), rgba(14, 33, 78, 0.78));
+    border-color: rgba(56, 189, 248, 0.6);
+  }
+
+  .team-row.rank-2 {
+    background: linear-gradient(90deg, rgba(27, 82, 214, 0.38), rgba(14, 33, 78, 0.72));
+    border-color: rgba(148, 187, 255, 0.38);
+  }
+
+  .team-row.rank-3 {
+    background: linear-gradient(90deg, rgba(27, 82, 214, 0.26), rgba(14, 33, 78, 0.68));
+    border-color: rgba(148, 187, 255, 0.28);
+  }
+
+  .team-row.pulse-update {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.26);
+  }
+
+  .team-left {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+
+  .rank-badge {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--ucl-silver);
+    flex-shrink: 0;
+  }
+
+  .rank-1 .rank-badge {
+    background: #1b52d6;
+    border-color: #60a5fa;
+    color: #fff;
+  }
+
+  .team-crest {
+    width: 23px;
+    height: 23px;
+    object-fit: contain;
+    flex-shrink: 0;
+    filter: drop-shadow(0 1px 2px rgba(0,0,0,0.4));
+  }
+
+  .team-name {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    color: #f1f5f9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.65);
+  }
+
+  .team-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .gift-tag {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--text-muted);
+    background: rgba(255, 255, 255, 0.06);
+    padding: 2px 7px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .gift-icon {
+    font-size: 13px;
+    display: inline-block;
+  }
+
+  .gift-icon.gift-pop {
+    animation: giftIconPop 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  @keyframes giftIconPop {
+    0% { transform: scale(1) rotate(0deg); }
+    40% { transform: scale(1.45) rotate(-12deg); }
+    75% { transform: scale(1.15) rotate(8deg); }
+    100% { transform: scale(1) rotate(0deg); }
+  }
+
+  .points-pill {
+    min-width: 44px;
+    text-align: right;
+    font-size: 13px;
+    font-weight: 800;
+    color: #ffffff;
+    font-variant-numeric: tabular-nums;
+    display: inline-block;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.65);
+  }
+
+  .rank-1 .points-pill {
+    color: #7dd3fc;
+  }
+
+  .floating-delta {
+    position: absolute;
+    right: 54px;
+    font-size: 12px;
+    font-weight: 800;
+    color: #38bdf8;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.85);
+    pointer-events: none;
+    z-index: 25;
+    animation: deltaFloatUp 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  @keyframes deltaFloatUp {
+    0% { opacity: 0; transform: translateY(4px) scale(0.85); }
+    20% { opacity: 1; transform: translateY(-2px) scale(1.12); }
+    100% { opacity: 0; transform: translateY(-22px) scale(0.95); }
+  }
+
+  .gift-toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: rgba(9, 22, 54, 0.92);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--ucl-border-bright);
+    border-radius: 12px;
+    padding: 8px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.55);
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.3s ease;
+    z-index: 30;
+    white-space: nowrap;
+  }
+
+  .gift-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  .gift-toast img {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+  }
+
+  .gift-toast-info {
+    display: flex;
+    flex-direction: column;
+    font-size: 11px;
+  }
+
+  .gift-toast-user {
+    color: #7dd3fc;
+    font-weight: 700;
+  }
+
+  .gift-toast-action {
+    color: #f8fafc;
+    font-weight: 600;
+  }
+
+  .modal-screen {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 13, 34, 0.82);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 40;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.4s ease;
+    text-align: center;
+  }
+
+  body.transparent-mode .modal-screen {
+    background: rgba(5, 13, 34, 0.55);
+  }
+
+  .modal-screen.active {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .ucl-subtitle {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2.5px;
+    color: #7dd3fc;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  .ucl-title {
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: #ffffff;
+    margin-bottom: 18px;
+  }
+
+  .champion-crest {
+    width: 110px;
+    height: 110px;
+    object-fit: contain;
+    margin: 10px 0 14px;
+    filter: drop-shadow(0 8px 24px rgba(56, 189, 248, 0.35));
+  }
+
+  .champion-name {
+    font-size: 22px;
+    font-weight: 800;
+    color: #ffffff;
+    margin-bottom: 4px;
+  }
+
+  .champion-stats {
+    font-size: 13px;
+    color: var(--ucl-silver);
+    font-weight: 600;
+  }
+
+  .podium-grid {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    max-width: 420px;
+    margin-top: 10px;
+  }
+
+  .podium-col {
+    flex: 1;
+    background: rgba(15, 35, 82, 0.78);
+    border: 1px solid var(--ucl-border);
+    border-radius: 12px;
+    padding: 12px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .podium-col.first {
+    padding-top: 18px;
+    padding-bottom: 18px;
+    background: linear-gradient(180deg, rgba(27, 82, 214, 0.62), rgba(11, 26, 62, 0.88));
+    border-color: rgba(125, 211, 252, 0.65);
+  }
+
+  .podium-pos {
+    font-size: 18px;
+    font-weight: 800;
+    color: #7dd3fc;
+    margin-bottom: 2px;
+  }
+
+  .podium-label {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: var(--text-muted);
+    margin-bottom: 10px;
+  }
+
+  .podium-crest {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    margin-bottom: 8px;
+  }
+
+  .podium-col.first .podium-crest {
+    width: 60px;
+    height: 60px;
+  }
+
+  .podium-team {
+    font-size: 11px;
+    font-weight: 800;
+    color: #fff;
+    margin-bottom: 4px;
+    line-height: 1.2;
+  }
+
+  .podium-pts {
+    font-size: 12px;
+    font-weight: 700;
+    color: #7dd3fc;
+  }
+
+  .podium-titles {
+    font-size: 10px;
+    color: var(--text-muted);
+    margin-top: 3px;
+  }
+
+  .control-panel {
+    width: 430px;
+    max-width: 100%;
+    background: #0b152c;
+    border: 1px solid rgba(148, 187, 255, 0.22);
+    border-radius: 16px;
+    padding: 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    font-size: 12px;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  }
+
+  .control-panel.hidden {
+    display: none;
+  }
+
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+    padding-bottom: 9px;
+  }
+
+  .panel-header h2 {
+    font-size: 13px;
+    font-weight: 800;
+    color: #7dd3fc;
+    letter-spacing: 0.4px;
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+
+  .tab-btn {
+    padding: 7px 6px;
+    font-size: 11px;
+    background: rgba(255,255,255,0.04);
+    border-color: rgba(148, 187, 255, 0.18);
+  }
+
+  .tab-btn.active {
+    background: #1b52d6;
+    border-color: #60a5fa;
+    color: #fff;
+  }
+
+  .tab-content {
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .tab-content.active {
+    display: flex;
+  }
+
+  .box-card {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(148, 187, 255, 0.14);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .box-title {
+    font-size: 11px;
+    font-weight: 800;
+    color: #7dd3fc;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .btn-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+
+  button {
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 187, 255, 0.25);
+    background: rgba(27, 82, 214, 0.25);
+    color: #f8fafc;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  button:hover {
+    background: rgba(27, 82, 214, 0.5);
+    border-color: #7dd3fc;
+  }
+
+  button.primary {
+    background: #1b52d6;
+    border-color: #60a5fa;
+  }
+
+  button.danger {
+    background: rgba(225, 29, 72, 0.25);
+    border-color: rgba(244, 63, 94, 0.4);
+  }
+
+  .input-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  input, select {
+    font-family: inherit;
+    font-size: 11px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px solid rgba(148, 187, 255, 0.25);
+    background: #060e20;
+    color: #fff;
+    width: 100%;
+  }
+
+  .link-preview {
+    font-size: 10px;
+    color: #93c5fd;
+    background: rgba(6, 14, 32, 0.85);
+    border: 1px solid rgba(148, 187, 255, 0.2);
+    border-radius: 7px;
+    padding: 6px 8px;
+    word-break: break-all;
+  }
+
+  .sim-list, .feed-log {
+    max-height: 220px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-right: 3px;
+  }
+
+  .sim-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(255,255,255,0.04);
+    padding: 5px 8px;
+    border-radius: 7px;
+    font-size: 11px;
+    gap: 6px;
+  }
+
+  .sim-item button {
+    padding: 3px 7px;
+    font-size: 10px;
+  }
+
+  .log-item {
+    background: rgba(255,255,255,0.03);
+    border-left: 2px solid #38bdf8;
+    padding: 4px 7px;
+    border-radius: 4px;
+    font-size: 10px;
+    color: #cbd5e1;
+  }
+
+  .status-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #ef4444;
+    margin-right: 6px;
+  }
+
+  .status-dot.connected {
+    background: #22c55e;
+  }
+
+  .floating-toggle {
+    position: fixed;
+    bottom: 14px;
+    right: 14px;
+    background: rgba(11, 26, 62, 0.85);
+    border: 1px solid rgba(148, 187, 255, 0.4);
+    color: #fff;
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 11px;
+    z-index: 100;
+    opacity: 0.55;
+  }
+
+  .floating-toggle.hidden {
+    display: none;
+  }
+
+  .floating-toggle:hover {
+    opacity: 1;
+  }
+</style>
+</head>
+<body>
+
+  <div class="overlay-wrapper" id="overlayWrapper">
+    <div class="top-header">
+      <div class="ticker-viewport">
+        <div class="ticker-track" id="tickerTrack"></div>
+      </div>
+      <div class="timer-box" id="timerDisplay">03:00</div>
+    </div>
+
+    <div class="teams-list" id="teamsList"></div>
+
+    <div class="gift-toast" id="giftToast">
+      <img id="toastCrest" src="" alt="">
+      <div class="gift-toast-info">
+        <span class="gift-toast-user" id="toastUser">@espectador</span>
+        <span class="gift-toast-action" id="toastAction">envió 🌹 (+1 pt)</span>
+      </div>
+    </div>
+
+    <div class="modal-screen" id="championScreen">
+      <div class="ucl-subtitle">UEFA CHAMPIONS LEAGUE</div>
+      <div class="ucl-title">CAMPEÓN DE LA JORNADA</div>
+      <img class="champion-crest" id="champCrest" src="" alt="">
+      <div class="champion-name" id="champName">REAL MADRID</div>
+      <div class="champion-stats" id="champStats">0 PTS • 1 TÍTULO</div>
+    </div>
+
+    <div class="modal-screen" id="podiumScreen">
+      <div class="ucl-subtitle">RESULTADO FINAL</div>
+      <div class="ucl-title">PODIO DE HONOR</div>
+      <div class="podium-grid" id="podiumGrid"></div>
+    </div>
+  </div>
+
+  <div class="control-panel" id="controlPanel">
+    <div class="panel-header">
+      <h2>PANEL 2 CELULARES + SUPABASE</h2>
+      <button onclick="togglePanel()">Ocultar (H)</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" id="tabBtnSync" onclick="switchTab('sync')">☁ Supabase</button>
+      <button class="tab-btn" id="tabBtnPlay" onclick="switchTab('play')">⚽ Puntos</button>
+      <button class="tab-btn" id="tabBtnLog" onclick="switchTab('log')">📋 Registro</button>
+    </div>
+
+    <div class="tab-content active" id="tabSync">
+      <div class="box-card">
+        <div class="box-title">Estado de Sincronización en Vivo</div>
+        <div style="display:flex; align-items:center;">
+          <span class="status-dot" id="dbDot"></span>
+          <span id="dbStatus" style="font-size:11px; color:#94a3b8;">Modo local (pega URL y Anon Key para sincronizar)</span>
+        </div>
+        <div class="input-row">
+          <input type="text" id="tiktokUserInput" placeholder="Tu @usuario de TikTok (referencia)">
+          <button onclick="saveConfigFromInputs()" style="white-space:nowrap;">Guardar</button>
+        </div>
+        <input type="text" id="sbUrlInput" placeholder="Supabase Project URL (https://xxxx.supabase.co)">
+        <input type="password" id="sbKeyInput" placeholder="Supabase anon / publishable key">
+        <div class="btn-grid">
+          <button class="primary" onclick="connectSupabaseNow()">⚡ Conectar y Sincronizar</button>
+          <button onclick="copyLiveOverlayUrl()">🔗 Copiar Link PRISM Live</button>
+        </div>
+        <div class="link-preview" id="liveOverlayPreview"></div>
+      </div>
+
+      <div class="box-card">
+        <div class="box-title">Ronda y Pantalla</div>
+        <div class="input-row">
+          <label style="color:#94a3b8; white-space:nowrap;">Segundos:</label>
+          <input type="number" id="roundSecondsInput" value="180" min="10" max="3600">
+          <button onclick="applyDuration()">Aplicar</button>
+        </div>
+        <div class="btn-grid">
+          <button class="primary" id="startBtn" onclick="toggleTimer()">▶ Iniciar Ronda</button>
+          <button onclick="finishRound()">🏆 Finalizar Ahora</button>
+          <button onclick="resetRoundPoints()">↺ Nueva Ronda (Pts 0)</button>
+          <button class="danger" onclick="resetFullTournament()">🗑 Reiniciar Todo a 0</button>
+        </div>
+        <div class="btn-grid">
+          <button onclick="toggleChroma()">🎭 Fondo Transparente</button>
+          <button onclick="toggleGlassLevel()">💎 Nivel Transparencia</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="tab-content" id="tabPlay">
+      <div class="box-card">
+        <div class="box-title">Sumar Puntos (Sincroniza Ambos Celulares)</div>
+        <div class="sim-list" id="simList"></div>
+      </div>
+    </div>
+
+    <div class="tab-content" id="tabLog">
+      <div class="box-card">
+        <div class="box-title">Historial de Cambios</div>
+        <div class="feed-log" id="feedLog"></div>
+      </div>
+    </div>
+  </div>
+
+  <button class="floating-toggle" id="floatingToggle" onclick="togglePanel()">⚙ Panel (H)</button>
+
+<script>
+  const DEFAULT_CONFIG = {
+    supabaseUrl: 'https://mkxqjskivitrzmkfhibh.supabase.co',
+    supabaseAnonKey: '',
+    tiktokUsername: ''
+  };
+
+  const ATLETI_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 140"><defs><clipPath id="atmClip"><path d="M12,18 H108 V62 C108,98 60,128 60,128 C60,128 12,98 12,62 Z"/></clipPath></defs><path d="M12,18 H108 V62 C108,98 60,128 60,128 C60,128 12,98 12,62 Z" fill="#ffffff" stroke="#1b2a5a" stroke-width="5"/><g clip-path="url(#atmClip)"><rect x="12" y="18" width="96" height="36" fill="#1b2a5a"/><rect x="12" y="54" width="16" height="74" fill="#d91b24"/><rect x="40" y="54" width="16" height="74" fill="#d91b24"/><rect x="68" y="54" width="16" height="74" fill="#d91b24"/><rect x="96" y="54" width="16" height="74" fill="#d91b24"/><circle cx="34" cy="36" r="3" fill="#ffffff"/><circle cx="48" cy="36" r="3" fill="#ffffff"/><circle cx="62" cy="36" r="3" fill="#ffffff"/><circle cx="76" cy="36" r="3" fill="#ffffff"/><circle cx="90" cy="36" r="3" fill="#ffffff"/></g><path d="M12,18 H108 V62 C108,98 60,128 60,128 C60,128 12,98 12,62 Z" fill="none" stroke="#1b2a5a" stroke-width="5"/></svg>`);
+  const JUVENTUS_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 130"><path d="M28,12 H52 V68 C52,92 38,108 24,116 C28,98 28,80 28,62 Z" fill="#ffffff"/><path d="M56,12 H76 V64 C76,94 54,116 26,120 C44,108 56,88 56,64 Z" fill="#ffffff"/></svg>`);
+
+  const INITIAL_TEAMS = [
+    { id: 'rma', name: 'REAL MADRID', gift: '🌹', giftName: 'Rosa', giftPts: 1, sortOrder: 1, logo: 'https://upload.wikimedia.org/wikipedia/en/5/56/Real_Madrid_CF.svg' },
+    { id: 'fcb', name: 'FC BARCELONA', gift: '⚽', giftName: 'Balón', giftPts: 1, sortOrder: 2, logo: 'https://upload.wikimedia.org/wikipedia/en/4/47/FC_Barcelona_%28crest%29.svg' },
+    { id: 'bay', name: 'BAYERN MÜNCHEN', gift: '🔥', giftName: 'Fuego', giftPts: 2, sortOrder: 3, logo: 'https://upload.wikimedia.org/wikipedia/commons/1/1b/FC_Bayern_M%C3%BCnchen_logo_%282017%29.svg' },
+    { id: 'mci', name: 'MANCHESTER CITY', gift: '💎', giftName: 'Diamante', giftPts: 2, sortOrder: 4, logo: 'https://upload.wikimedia.org/wikipedia/en/e/eb/Manchester_City_FC_badge.svg' },
+    { id: 'liv', name: 'LIVERPOOL FC', gift: '❤️', giftName: 'Corazón', giftPts: 1, sortOrder: 5, logo: 'https://upload.wikimedia.org/wikipedia/en/0/0c/Liverpool_FC.svg' },
+    { id: 'ars', name: 'ARSENAL FC', gift: '🎯', giftName: 'Diana', giftPts: 2, sortOrder: 6, logo: 'https://upload.wikimedia.org/wikipedia/en/5/53/Arsenal_FC.svg' },
+    { id: 'psg', name: 'PARIS SAINT-GERMAIN', gift: '👑', giftName: 'Corona', giftPts: 5, sortOrder: 7, logo: 'https://upload.wikimedia.org/wikipedia/en/a/a7/Paris_Saint-Germain_F.C..svg' },
+    { id: 'int', name: 'INTER MILAN', gift: '⚡', giftName: 'Rayo', giftPts: 2, sortOrder: 8, logo: 'https://upload.wikimedia.org/wikipedia/commons/0/05/FC_Internazionale_Milano_2021.svg' },
+    { id: 'acm', name: 'AC MILAN', gift: '🦁', giftName: 'León', giftPts: 5, sortOrder: 9, logo: 'https://upload.wikimedia.org/wikipedia/commons/d/d0/Logo_of_AC_Milan.svg' },
+    { id: 'juv', name: 'JUVENTUS', gift: '🦓', giftName: 'Estrella', giftPts: 2, sortOrder: 10, logo: JUVENTUS_SVG },
+    { id: 'atm', name: 'ATLÉTICO MADRID', gift: '🛡️', giftName: 'Escudo', giftPts: 2, sortOrder: 11, logo: ATLETI_SVG },
+    { id: 'bvb', name: 'BORUSSIA DORTMUND', gift: '🐝', giftName: 'Abeja', giftPts: 2, sortOrder: 12, logo: 'https://upload.wikimedia.org/wikipedia/commons/6/67/Borussia_Dortmund_logo.svg' },
+    { id: 'che', name: 'CHELSEA FC', gift: '🔵', giftName: 'Zafiro', giftPts: 2, sortOrder: 13, logo: 'https://upload.wikimedia.org/wikipedia/en/c/cc/Chelsea_FC.svg' },
+    { id: 'mun', name: 'MANCHESTER UNITED', gift: '🔱', giftName: 'Tridente', giftPts: 5, sortOrder: 14, logo: 'https://upload.wikimedia.org/wikipedia/en/7/7a/Manchester_United_FC_crest.svg' },
+    { id: 'lev', name: 'BAYER LEVERKUSEN', gift: '🚀', giftName: 'Cohete', giftPts: 5, sortOrder: 15, logo: 'https://upload.wikimedia.org/wikipedia/en/5/59/Bayer_04_Leverkusen_logo.svg' },
+    { id: 'ben', name: 'SL BENFICA', gift: '🦅', giftName: 'Águila', giftPts: 2, sortOrder: 16, logo: 'https://upload.wikimedia.org/wikipedia/en/a/a2/SL_Benfica_logo.svg' }
+  ];
+
+  const CONFIG_STORAGE_KEY = 'ucl_supabase_config_v1';
+
+  function normalizeSupabaseUrl(rawUrl) {
+    return (rawUrl || '').trim().replace(/\/+$/, '').replace(/\/rest\/v1$/i, '');
+  }
+
+  function loadConfig() {
+    const query = new URLSearchParams(window.location.search);
+    const qUrl = query.get('sbUrl');
+    const qKey = query.get('sbKey');
+    const qUser = query.get('user');
+
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem(CONFIG_STORAGE_KEY) || '{}');
+    } catch (e) {}
+
+    return {
+      supabaseUrl: normalizeSupabaseUrl(qUrl || saved.supabaseUrl || DEFAULT_CONFIG.supabaseUrl),
+      supabaseAnonKey: (qKey || saved.supabaseAnonKey || DEFAULT_CONFIG.supabaseAnonKey).trim(),
+      tiktokUsername: (qUser || saved.tiktokUsername || DEFAULT_CONFIG.tiktokUsername).trim().replace(/^@/, '')
+    };
+  }
+
+  let appConfig = loadConfig();
+  let sbClient = null;
+  let sbChannel = null;
+  let pollInterval = null;
+  let isFetchingRemote = false;
+  let teams = INITIAL_TEAMS.map(t => ({ ...t, points: 0, titles: 0 }));
+  let roundDuration = 180;
+  let timeLeft = 180;
+  let timerInterval = null;
+  let isRunning = false;
+  let isTransparent = false;
+  let currentPhase = 'playing';
+  let podiumTimer = null;
+  let lastRoundSyncAt = 0;
+  let toastTimeout = null;
+  let lastUpdatedTeamId = null;
+  let lastUpdatedTitleTeamId = null;
+
+  function buildLiveOverlayUrl() {
+    const url = new URL(window.location.href);
+    url.searchParams.set('clean', '1');
+    url.searchParams.set('transparent', '1');
+    if (appConfig.supabaseUrl) url.searchParams.set('sbUrl', appConfig.supabaseUrl);
+    if (appConfig.supabaseAnonKey) url.searchParams.set('sbKey', appConfig.supabaseAnonKey);
+    if (appConfig.tiktokUsername) url.searchParams.set('user', appConfig.tiktokUsername);
+    return url.toString();
+  }
+
+  function updateLiveOverlayPreview() {
+    const el = document.getElementById('liveOverlayPreview');
+    if (el) el.textContent = buildLiveOverlayUrl();
+  }
+
+  function pushLog(text) {
+    const log = document.getElementById('feedLog');
+    if (!log) return;
+    const item = document.createElement('div');
+    item.className = 'log-item';
+    const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    item.textContent = `[${now}] ${text}`;
+    log.prepend(item);
+    while (log.children.length > 40) log.removeChild(log.lastChild);
+  }
+
+  function formatTime(sec) {
+    const safe = Math.max(0, Number(sec) || 0);
+    const m = Math.floor(safe / 60).toString().padStart(2, '0');
+    const s = (safe % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  function getFallbackLogo(name) {
+    const initials = name.split(' ').map(w => w[0]).join('').slice(0, 3);
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#1b52d6" stroke="#93c5fd" stroke-width="3"/><text x="32" y="38" font-family="Arial" font-size="18" font-weight="bold" fill="#fff" text-anchor="middle">${initials}</text></svg>`;
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+  }
+
+  function renderTicker() {
+    const track = document.getElementById('tickerTrack');
+    const sortedByTitles = [...teams].sort((a, b) => b.titles - a.titles || a.sortOrder - b.sortOrder);
+    const itemsHTML = sortedByTitles.map(t => {
+      const bumpTitleClass = t.id === lastUpdatedTitleTeamId ? 'num-bump' : '';
+      return `
+        <div class="ticker-item">
+          <img src="${t.logo}" alt="${t.name}" onerror="this.src='${getFallbackLogo(t.name)}'">
+          <span>${t.id.toUpperCase()}</span>
+          <span class="titles-count ${bumpTitleClass}">${t.titles}</span>
+        </div>
+      `;
+    }).join('');
+    track.innerHTML = itemsHTML + itemsHTML;
+    setTimeout(() => { lastUpdatedTitleTeamId = null; }, 550);
+  }
+
+  function triggerFloatingDelta(teamId, pts) {
+    const list = document.getElementById('teamsList');
+    const row = list.querySelector(`[data-team-id="${teamId}"]`);
+    if (!row) return;
+    const deltaEl = document.createElement('div');
+    deltaEl.className = 'floating-delta';
+    deltaEl.textContent = `+${pts}`;
+    deltaEl.style.top = `${row.offsetTop + 8}px`;
+    list.appendChild(deltaEl);
+    setTimeout(() => deltaEl.remove(), 1000);
+  }
+
+  function renderTeams(highlightId = null, deltaPts = 0) {
+    const list = document.getElementById('teamsList');
+    const sorted = [...teams].sort((a, b) => b.points - a.points || b.titles - a.titles || a.sortOrder - b.sortOrder);
+
+    list.innerHTML = sorted.map((team, idx) => {
+      const rank = idx + 1;
+      const rankClass = rank === 1 && team.points > 0 ? 'rank-1' : rank === 2 && team.points > 0 ? 'rank-2' : rank === 3 && team.points > 0 ? 'rank-3' : '';
+      const isTarget = team.id === highlightId;
+      const pulseClass = isTarget ? 'pulse-update' : '';
+      const bumpClass = isTarget ? 'num-bump' : '';
+      const giftPopClass = isTarget ? 'gift-pop' : '';
+      return `
+        <div class="team-row ${rankClass} ${pulseClass}" data-team-id="${team.id}">
+          <div class="team-left">
+            <div class="rank-badge">${rank.toString().padStart(2, '0')}</div>
+            <img class="team-crest" src="${team.logo}" alt="${team.name}" onerror="this.src='${getFallbackLogo(team.name)}'">
+            <div class="team-name">${team.name}</div>
+          </div>
+          <div class="team-right">
+            <div class="gift-tag" title="${team.giftName} (+${team.giftPts} pts)">
+              <span class="gift-icon ${giftPopClass}">${team.gift}</span>
+              <span>+${team.giftPts}</span>
+            </div>
+            <div class="points-pill ${bumpClass}">${team.points}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    if (highlightId && deltaPts > 0) {
+      triggerFloatingDelta(highlightId, deltaPts);
+    }
+  }
+
+  function renderSimPanel() {
+    const simList = document.getElementById('simList');
+    simList.innerHTML = teams.map(t => `
+      <div class="sim-item">
+        <span>${t.gift} <strong>${t.name}</strong></span>
+        <div style="display:flex; gap:4px;">
+          <button onclick="addPoints('${t.id}', 1, 'Mando', '${t.gift} ${t.giftName} (+1 pt)')">+1</button>
+          <button onclick="addPoints('${t.id}', 2, 'Mando', '${t.gift} ${t.giftName} (+2 pts)')">+2</button>
+          <button onclick="addPoints('${t.id}', 5, 'Mando', '${t.gift} ${t.giftName} (+5 pts)')">+5</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function showToast(team, user, detail) {
+    const toast = document.getElementById('giftToast');
+    document.getElementById('toastCrest').src = team.logo;
+    document.getElementById('toastUser').textContent = `@${user.replace(/^@/, '')}`;
+    document.getElementById('toastAction').textContent = `${team.name} • ${detail}`;
+    toast.classList.add('show');
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => toast.classList.remove('show'), 2600);
+  }
+
+  async function syncTeamToSupabase(team) {
+    if (!sbClient) {
+      pushLog('Modo local: sin cliente Supabase conectado.');
+      return;
+    }
+    try {
+      const { data, error } = await sbClient
+        .from('ucl_teams')
+        .update({
+          points: team.points,
+          titles: team.titles,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', team.id)
+        .select();
+
+      if (error) {
+        pushLog('Error al guardar en Supabase: ' + error.message);
+      } else if (!data || data.length === 0) {
+        pushLog(`Aviso: no se actualizó fila "${team.id}" en ucl_teams.`);
+      }
+    } catch (e) {
+      pushLog('Error de red al sincronizar con Supabase.');
+    }
+  }
+
+  async function syncRoundStateToSupabase(forcePush = false) {
+    if (!sbClient) return;
+    const now = Date.now();
+    if (!forcePush && now - lastRoundSyncAt < 800) return;
+    lastRoundSyncAt = now;
+
+    const payload = {
+      id: 'main',
+      duration_sec: roundDuration,
+      time_left: timeLeft,
+      is_running: isRunning,
+      transparent: isTransparent,
+      phase: currentPhase,
+      updated_at: new Date().toISOString()
+    };
+
+    try {
+      const { error } = await sbClient
+        .from('ucl_round_state')
+        .upsert(payload, { onConflict: 'id' });
+      if (error) {
+        await sbClient
+          .from('ucl_round_state')
+          .upsert({
+            id: 'main',
+            seconds: timeLeft,
+            running: isRunning,
+            transparent: isTransparent,
+            phase: currentPhase,
+            updated_at: new Date().toISOString()
+          }, { onConflict: 'id' });
+      }
+    } catch (e) {}
+  }
+
+  function applyTransparentMode(active) {
+    isTransparent = Boolean(active);
+    document.body.classList.toggle('transparent-mode', isTransparent);
+    document.documentElement.classList.toggle('transparent-mode', isTransparent);
+  }
+
+  function addPoints(teamId, pts, user = 'Mando', giftLabel = '', fromRemote = false) {
+    const team = teams.find(t => t.id === teamId);
+    if (!team || pts <= 0) return;
+    lastUpdatedTeamId = teamId;
+    const label = giftLabel || `${team.gift} ${team.giftName} (+${pts} ${pts === 1 ? 'pt' : 'pts'})`;
+    showToast(team, user, label);
+    pushLog(`${fromRemote ? '[Remoto] ' : ''}@${user.replace(/^@/, '')} → ${team.name} (${label})`);
+
+    if (fromRemote) {
+      renderTeams(teamId, pts);
+      return;
+    }
+
+    const steps = Math.min(pts, 12);
+    const baseStep = Math.floor(pts / steps);
+    let remainder = pts % steps;
+    let currentStep = 0;
+
+    function tickStep() {
+      currentStep++;
+      const addNow = baseStep + (remainder > 0 ? 1 : 0);
+      if (remainder > 0) remainder--;
+      team.points += addNow;
+      renderTeams(teamId, currentStep === 1 ? pts : 0);
+      if (currentStep < steps) {
+        setTimeout(tickStep, 65);
+      } else {
+        syncTeamToSupabase(team);
+      }
+    }
+
+    tickStep();
+  }
+
+  function updateTimerUI() {
+    const el = document.getElementById('timerDisplay');
+    el.textContent = formatTime(timeLeft);
+    if (timeLeft <= 15 && timeLeft > 0) el.classList.add('urgent');
+    else el.classList.remove('urgent');
+
+    const btn = document.getElementById('startBtn');
+    if (btn) {
+      btn.textContent = isRunning ? '⏸ Pausar' : (timeLeft < roundDuration && timeLeft > 0 ? '▶ Reanudar' : '▶ Iniciar Ronda');
+    }
+  }
+
+  function startLocalInterval() {
+    clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+      if (timeLeft > 0) {
+        timeLeft--;
+        updateTimerUI();
+      } else {
+        finishRound(false);
+      }
+    }, 1000);
+  }
+
+  function toggleTimer() {
+    if (isRunning) {
+      clearInterval(timerInterval);
+      isRunning = false;
+      updateTimerUI();
+      syncRoundStateToSupabase(true);
+    } else {
+      if (timeLeft <= 0) timeLeft = roundDuration;
+      hideModals(false);
+      currentPhase = 'playing';
+      isRunning = true;
+      updateTimerUI();
+      startLocalInterval();
+      syncRoundStateToSupabase(true);
+    }
+  }
+
+  function applyDuration() {
+    const val = parseInt(document.getElementById('roundSecondsInput').value, 10);
+    if (val >= 5) {
+      roundDuration = val;
+      timeLeft = val;
+      updateTimerUI();
+      syncRoundStateToSupabase(true);
+    }
+  }
+
+  function hideModals(syncState = true) {
+    clearTimeout(podiumTimer);
+    document.getElementById('championScreen').classList.remove('active');
+    document.getElementById('podiumScreen').classList.remove('active');
+    if (syncState && currentPhase !== 'playing') {
+      currentPhase = 'playing';
+      syncRoundStateToSupabase(true);
+    }
+  }
+
+  function renderChampionAndPodiumLocal() {
+    clearTimeout(podiumTimer);
+    const sorted = [...teams].sort((a, b) => b.points - a.points || b.titles - a.titles || a.sortOrder - b.sortOrder);
+    const champ = sorted[0];
+
+    const champScreen = document.getElementById('championScreen');
+    const podiumScreen = document.getElementById('podiumScreen');
+    document.getElementById('champCrest').src = champ.logo;
+    document.getElementById('champName').textContent = champ.name;
+    document.getElementById('champStats').textContent = `${champ.points} PTS • ${champ.titles} ${champ.titles === 1 ? 'TÍTULO' : 'TÍTULOS'}`;
+
+    if (currentPhase === 'podium') {
+      champScreen.classList.remove('active');
+      showPodium(sorted.slice(0, 3));
+      return;
+    }
+
+    podiumScreen.classList.remove('active');
+    champScreen.classList.add('active');
+
+    podiumTimer = setTimeout(() => {
+      champScreen.classList.remove('active');
+      currentPhase = 'podium';
+      showPodium(sorted.slice(0, 3));
+      syncRoundStateToSupabase(true);
+    }, 4500);
+  }
+
+  function finishRound(fromRemote = false) {
+    clearInterval(timerInterval);
+    isRunning = false;
+    updateTimerUI();
+
+    const sorted = [...teams].sort((a, b) => b.points - a.points || b.titles - a.titles || a.sortOrder - b.sortOrder);
+    const champ = sorted[0];
+
+    if (!fromRemote && champ && champ.points > 0) {
+      champ.titles += 1;
+      lastUpdatedTitleTeamId = champ.id;
+      renderTicker();
+      syncTeamToSupabase(champ);
+    }
+
+    currentPhase = 'champion';
+    renderChampionAndPodiumLocal();
+
+    if (!fromRemote) {
+      syncRoundStateToSupabase(true);
+    }
+  }
+
+  function showPodium(top3) {
+    const [first, second, third] = top3;
+    const podiumGrid = document.getElementById('podiumGrid');
+    podiumGrid.innerHTML = `
+      <div class="podium-col">
+        <div class="podium-pos">02</div>
+        <div class="podium-label">SUBCAMPEÓN</div>
+        <img class="podium-crest" src="${second.logo}" alt="${second.name}">
+        <div class="podium-team">${second.name}</div>
+        <div class="podium-pts">${second.points} PTS</div>
+        <div class="podium-titles">${second.titles} TÍTULOS</div>
+      </div>
+      <div class="podium-col first">
+        <div class="podium-pos">01</div>
+        <div class="podium-label">CAMPEÓN</div>
+        <img class="podium-crest" src="${first.logo}" alt="${first.name}">
+        <div class="podium-team">${first.name}</div>
+        <div class="podium-pts">${first.points} PTS</div>
+        <div class="podium-titles">${first.titles} TÍTULOS</div>
+      </div>
+      <div class="podium-col">
+        <div class="podium-pos">03</div>
+        <div class="podium-label">TERCER LUGAR</div>
+        <img class="podium-crest" src="${third.logo}" alt="${third.name}">
+        <div class="podium-team">${third.name}</div>
+        <div class="podium-pts">${third.points} PTS</div>
+        <div class="podium-titles">${third.titles} TÍTULOS</div>
+      </div>
+    `;
+    document.getElementById('podiumScreen').classList.add('active');
+  }
+
+  async function resetRoundPoints(fromRemote = false) {
+    clearInterval(timerInterval);
+    isRunning = false;
+    currentPhase = 'playing';
+    teams.forEach(t => t.points = 0);
+    timeLeft = roundDuration;
+    updateTimerUI();
+    hideModals(false);
+    renderTeams();
+    if (!fromRemote && sbClient) {
+      await sbClient.from('ucl_teams').update({ points: 0, updated_at: new Date().toISOString() }).neq('id', '');
+      await syncRoundStateToSupabase(true);
+    }
+    pushLog('Puntos de ronda reiniciados a 0.');
+  }
+
+  async function resetFullTournament(fromRemote = false) {
+    clearInterval(timerInterval);
+    isRunning = false;
+    currentPhase = 'playing';
+    teams.forEach(t => {
+      t.points = 0;
+      t.titles = 0;
+    });
+    timeLeft = roundDuration;
+    updateTimerUI();
+    hideModals(false);
+    renderTicker();
+    renderTeams();
+    if (!fromRemote && sbClient) {
+      await sbClient.from('ucl_teams').update({ points: 0, titles: 0, updated_at: new Date().toISOString() }).neq('id', '');
+      await syncRoundStateToSupabase(true);
+    }
+    pushLog('Torneo completo reiniciado a 0.');
+  }
+
+  function applyRemoteRoundRow(row) {
+    if (!row) return;
+    const remoteDuration = Number(row.duration_sec ?? row.round_duration ?? roundDuration);
+    if (remoteDuration >= 5 && remoteDuration !== roundDuration) {
+      roundDuration = remoteDuration;
+      const inputEl = document.getElementById('roundSecondsInput');
+      if (inputEl && document.activeElement !== inputEl) inputEl.value = roundDuration;
+    }
+
+    const remoteTimeLeft = Number(row.time_left ?? row.seconds ?? timeLeft);
+    if (!Number.isNaN(remoteTimeLeft) && remoteTimeLeft >= 0) {
+      timeLeft = remoteTimeLeft;
+    }
+
+    const remoteRunning = Boolean(row.is_running ?? row.running ?? false);
+    if (remoteRunning !== isRunning) {
+      isRunning = remoteRunning;
+      clearInterval(timerInterval);
+      if (isRunning) startLocalInterval();
+    }
+
+    if (typeof row.transparent === 'boolean') {
+      applyTransparentMode(row.transparent);
+    }
+
+    const remotePhase = row.phase || 'playing';
+    if (remotePhase !== currentPhase) {
+      currentPhase = remotePhase;
+      if (currentPhase === 'champion' || currentPhase === 'podium') {
+        clearInterval(timerInterval);
+        isRunning = false;
+        renderChampionAndPodiumLocal();
+      } else {
+        hideModals(false);
+      }
+    }
+
+    updateTimerUI();
+  }
+
+  function saveConfigFromInputs() {
+    appConfig = {
+      supabaseUrl: normalizeSupabaseUrl(document.getElementById('sbUrlInput').value),
+      supabaseAnonKey: document.getElementById('sbKeyInput').value.trim(),
+      tiktokUsername: document.getElementById('tiktokUserInput').value.trim().replace(/^@/, '')
+    };
+    document.getElementById('sbUrlInput').value = appConfig.supabaseUrl;
+    updateLiveOverlayPreview();
+    try { localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(appConfig)); } catch (e) {}
+    pushLog('Configuración guardada' + (appConfig.tiktokUsername ? ` para @${appConfig.tiktokUsername}` : '') + '.');
+  }
+
+  function handleRemoteRow(row) {
+    if (!row || !row.id) return;
+    const localTeam = teams.find(t => t.id === row.id);
+    if (!localTeam) return;
+
+    const prevPts = localTeam.points;
+    const nextPts = Number(row.points) || 0;
+    const nextTitles = Number(row.titles) || 0;
+    const delta = nextPts - prevPts;
+
+    localTeam.points = nextPts;
+    if (nextTitles !== localTeam.titles) {
+      localTeam.titles = nextTitles;
+      lastUpdatedTitleTeamId = localTeam.id;
+      renderTicker();
+    }
+    if (delta > 0) {
+      addPoints(localTeam.id, delta, appConfig.tiktokUsername || 'Live', `+${delta} pts`, true);
+    } else {
+      renderTeams();
+    }
+  }
+
+  async function refreshFromSupabase() {
+    if (!sbClient || isFetchingRemote) return;
+    isFetchingRemote = true;
+    try {
+      const [{ data, error }, { data: roundRows }] = await Promise.all([
+        sbClient.from('ucl_teams').select('*'),
+        sbClient.from('ucl_round_state').select('*').eq('id', 'main').limit(1)
+      ]);
+
+      if (Array.isArray(roundRows) && roundRows[0]) {
+        applyRemoteRoundRow(roundRows[0]);
+      }
+
+      if (error || !Array.isArray(data) || data.length === 0) return;
+
+      let changed = false;
+      let titlesChanged = false;
+      let lastDeltaTeam = null;
+      let lastDeltaPts = 0;
+
+      const sortedRows = [...data].sort((a, b) => (Number(a.sort_order ?? a.sortOrder ?? 999)) - (Number(b.sort_order ?? b.sortOrder ?? 999)));
+      sortedRows.forEach(row => {
+        const localTeam = teams.find(t => t.id === row.id);
+        if (!localTeam) return;
+
+        const nextPts = Number(row.points) || 0;
+        const nextTitles = Number(row.titles) || 0;
+        const remoteGiftPts = Number(row.gift_pts ?? row.giftPts);
+        const remoteGiftName = row.gift_name ?? row.giftName;
+        const remoteOrder = Number(row.sort_order ?? row.sortOrder);
+
+        if (nextPts !== localTeam.points) {
+          const delta = nextPts - localTeam.points;
+          localTeam.points = nextPts;
+          changed = true;
+          if (delta > 0) {
+            lastDeltaTeam = localTeam;
+            lastDeltaPts = delta;
+          }
+        }
+        if (nextTitles !== localTeam.titles) {
+          localTeam.titles = nextTitles;
+          lastUpdatedTitleTeamId = localTeam.id;
+          titlesChanged = true;
+          changed = true;
+        }
+        if (remoteGiftPts > 0 && remoteGiftPts !== localTeam.giftPts) {
+          localTeam.giftPts = remoteGiftPts;
+          changed = true;
+        }
+        if (remoteGiftName && remoteGiftName !== localTeam.giftName) {
+          localTeam.giftName = remoteGiftName;
+          changed = true;
+        }
+        if (row.gift && row.gift !== localTeam.gift) {
+          localTeam.gift = row.gift;
+          changed = true;
+        }
+        if (remoteOrder > 0 && remoteOrder !== localTeam.sortOrder) {
+          localTeam.sortOrder = remoteOrder;
+          changed = true;
+        }
+      });
+
+      if (changed) {
+        teams.sort((a, b) => a.sortOrder - b.sortOrder);
+        if (titlesChanged) renderTicker();
+        if (lastDeltaTeam) {
+          addPoints(lastDeltaTeam.id, lastDeltaPts, appConfig.tiktokUsername || 'Live', `+${lastDeltaPts} pts`, true);
+        } else {
+          renderTeams();
+        }
+        renderSimPanel();
+      }
+    } finally {
+      isFetchingRemote = false;
+    }
+  }
+
+  function startPollingFallback() {
+    if (pollInterval) clearInterval(pollInterval);
+    pollInterval = setInterval(() => {
+      if (sbClient && document.visibilityState !== 'hidden') {
+        refreshFromSupabase();
+      }
+    }, 2000);
+  }
+
+  async function connectSupabaseNow() {
+    saveConfigFromInputs();
+    if (!appConfig.supabaseUrl || !appConfig.supabaseAnonKey || !window.supabase) {
+      pushLog('Falta la URL o la clave pública de Supabase.');
+      return;
+    }
+    try {
+      if (sbChannel && sbClient) {
+        await sbClient.removeChannel(sbChannel);
+        sbChannel = null;
+      }
+      sbClient = window.supabase.createClient(appConfig.supabaseUrl, appConfig.supabaseAnonKey);
+
+      const [{ data, error }, { data: roundRows }] = await Promise.all([
+        sbClient.from('ucl_teams').select('*'),
+        sbClient.from('ucl_round_state').select('*').eq('id', 'main').limit(1)
+      ]);
+
+      if (error) {
+        document.getElementById('dbDot').classList.remove('connected');
+        document.getElementById('dbStatus').textContent = 'Error: ' + error.message;
+        pushLog('Error al leer ucl_teams: ' + error.message);
+        return;
+      }
+
+      if (Array.isArray(roundRows) && roundRows[0]) {
+        applyRemoteRoundRow(roundRows[0]);
+      }
+
+      if (Array.isArray(data) && data.length > 0) {
+        const sortedRows = [...data].sort((a, b) => (Number(a.sort_order ?? a.sortOrder ?? 999)) - (Number(b.sort_order ?? b.sortOrder ?? 999)));
+        sortedRows.forEach(row => {
+          const localTeam = teams.find(t => t.id === row.id);
+          if (localTeam) {
+            localTeam.points = Number(row.points) || 0;
+            localTeam.titles = Number(row.titles) || 0;
+            const remoteGiftPts = Number(row.gift_pts ?? row.giftPts);
+            if (remoteGiftPts > 0) localTeam.giftPts = remoteGiftPts;
+            if (row.gift_name ?? row.giftName) localTeam.giftName = row.gift_name ?? row.giftName;
+            if (row.gift) localTeam.gift = row.gift;
+            const remoteOrder = Number(row.sort_order ?? row.sortOrder);
+            if (remoteOrder > 0) localTeam.sortOrder = remoteOrder;
+          }
+        });
+        teams.sort((a, b) => a.sortOrder - b.sortOrder);
+        renderTicker();
+        renderTeams();
+        renderSimPanel();
+      }
+
+      startPollingFallback();
+
+      sbChannel = sbClient
+        .channel('ucl_live_realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'ucl_teams' }, (payload) => {
+          handleRemoteRow(payload.new);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'ucl_round_state' }, (payload) => {
+          applyRemoteRoundRow(payload.new);
+        })
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            document.getElementById('dbDot').classList.add('connected');
+            document.getElementById('dbStatus').textContent = 'Conectado en tiempo real con Supabase';
+            pushLog('Canal Realtime de Supabase activo.');
+          } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            document.getElementById('dbDot').classList.remove('connected');
+            document.getElementById('dbStatus').textContent = 'Reconectando Realtime...';
+            setTimeout(() => connectSupabaseNow(), 3000);
+          }
+        });
+    } catch (e) {
+      pushLog('No se pudo iniciar Supabase.');
+    }
+  }
+
+  function copyLiveOverlayUrl() {
+    const liveUrl = buildLiveOverlayUrl();
+    updateLiveOverlayPreview();
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(liveUrl).then(() => pushLog('Enlace limpio + transparente copiado para PRISM Live.'));
+    } else {
+      pushLog('Enlace PRISM Live: ' + liveUrl);
+    }
+  }
+
+  function switchTab(tabName) {
+    ['sync', 'play', 'log'].forEach(name => {
+      document.getElementById('tab' + name.charAt(0).toUpperCase() + name.slice(1)).classList.toggle('active', name === tabName);
+      document.getElementById('tabBtn' + name.charAt(0).toUpperCase() + name.slice(1)).classList.toggle('active', name === tabName);
+    });
+  }
+
+  function togglePanel() {
+    document.getElementById('controlPanel').classList.toggle('hidden');
+  }
+
+  function toggleChroma() {
+    applyTransparentMode(!isTransparent);
+    syncRoundStateToSupabase(true);
+  }
+
+  function toggleGlassLevel() {
+    document.body.classList.toggle('ultra-transparent');
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() === 'h' && !['INPUT', 'SELECT'].includes(document.activeElement.tagName)) {
+      togglePanel();
+    }
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && sbClient) {
+      refreshFromSupabase();
+    }
+  });
+
+  window.addEventListener('online', () => {
+    if (appConfig.supabaseUrl && appConfig.supabaseAnonKey) {
+      connectSupabaseNow();
+    }
+  });
+
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('transparent') === '1') applyTransparentMode(true);
+  if (params.get('glass') === '1') document.body.classList.add('ultra-transparent');
+  if (params.get('clean') === '1') {
+    document.getElementById('controlPanel').classList.add('hidden');
+    document.getElementById('floatingToggle').classList.add('hidden');
+  }
+
+  document.getElementById('sbUrlInput').value = appConfig.supabaseUrl;
+  document.getElementById('sbKeyInput').value = appConfig.supabaseAnonKey;
+  document.getElementById('tiktokUserInput').value = appConfig.tiktokUsername;
+  updateLiveOverlayPreview();
+
+  renderTicker();
+  renderTeams();
+  renderSimPanel();
+  updateTimerUI();
+  if (appConfig.supabaseUrl && appConfig.supabaseAnonKey) {
+    connectSupabaseNow();
+  }
+</script>
+</body>
+</html>
